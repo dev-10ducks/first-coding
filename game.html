@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>11대11 미니 축구 게임</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            background-color: #222;
+            color: white;
+            font-family: sans-serif;
+            overflow: hidden;
+        }
+        canvas {
+            border: 5px solid #fff;
+            background-color: #4CAF50;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            cursor: none;
+        }
+        .ui {
+            margin-bottom: 10px;
+            font-size: 24px;
+            font-weight: bold;
+        }
+        .controls {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #ccc;
+        }
+    </style>
+</head>
+<body>
+    <div class="ui">우리팀 <span id="score-red">0</span> : <span id="score-blue">0</span> 상대팀</div>
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+    <div class="controls">마우스: 이동 | 클릭: 슛/패스 (가장 가까운 팀원 방향)</div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreRedElem = document.getElementById('score-red');
+        const scoreBlueElem = document.getElementById('score-blue');
+
+        let scoreRed = 0;
+        let scoreBlue = 0;
+
+        const PITCH_WIDTH = canvas.width;
+        const PITCH_HEIGHT = canvas.height;
+        const PLAYER_RADIUS = 10;
+        const BALL_RADIUS = 6;
+        const GOAL_SIZE = 120;
+
+        let mouseX = PITCH_WIDTH / 2;
+        let mouseY = PITCH_HEIGHT / 2;
+
+        class Ball {
+            constructor() {
+                this.reset();
+            }
+            reset() {
+                this.x = PITCH_WIDTH / 2;
+                this.y = PITCH_HEIGHT / 2;
+                this.vx = 0;
+                this.vy = 0;
+                this.friction = 0.98;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vx *= this.friction;
+                this.vy *= this.friction;
+
+                // 벽 충돌
+                if (this.y < BALL_RADIUS || this.y > PITCH_HEIGHT - BALL_RADIUS) {
+                    this.vy *= -1;
+                }
+                
+                // 골대 체크
+                if (this.x < 0) {
+                    if (this.y > PITCH_HEIGHT/2 - GOAL_SIZE/2 && this.y < PITCH_HEIGHT/2 + GOAL_SIZE/2) {
+                        scoreBlue++;
+                        scoreBlueElem.textContent = scoreBlue;
+                        this.reset();
+                        resetPlayers();
+                    } else {
+                        this.vx *= -1;
+                        this.x = 0;
+                    }
+                }
+                if (this.x > PITCH_WIDTH) {
+                    if (this.y > PITCH_HEIGHT/2 - GOAL_SIZE/2 && this.y < PITCH_HEIGHT/2 + GOAL_SIZE/2) {
+                        scoreRed++;
+                        scoreRedElem.textContent = scoreRed;
+                        this.reset();
+                        resetPlayers();
+                    } else {
+                        this.vx *= -1;
+                        this.x = PITCH_WIDTH;
+                    }
+                }
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, BALL_RADIUS, 0, Math.PI * 2);
+                ctx.fillStyle = "white";
+                ctx.fill();
+                ctx.strokeStyle = "black";
+                ctx.stroke();
+                ctx.closePath();
+            }
+        }
+
+        class Player {
+            constructor(x, y, team, isUser = false) {
+                this.startX = x;
+                this.startY = y;
+                this.x = x;
+                this.y = y;
+                this.team = team; // 'red' or 'blue'
+                this.isUser = isUser;
+                this.speed = 2;
+            }
+            update() {
+                if (this.isUser) {
+                    const dx = mouseX - this.x;
+                    const dy = mouseY - this.y;
+                    const dist = Math.sqrt(dx*dx + dy*dy);
+                    if (dist > 5) {
+                        this.x += (dx/dist) * (this.speed + 1);
+                        this.y += (dy/dist) * (this.speed + 1);
+                    }
+                } else {
+                    // AI: 공 근처면 공으로, 아니면 자기 진영 유지
+                    const dx = ball.x - this.x;
+                    const dy = ball.y - this.y;
+                    const distToBall = Math.sqrt(dx*dx + dy*dy);
+                    
+                    if (distToBall < 150) {
+                        this.x += (dx/distToBall) * this.speed;
+                        this.y += (dy/distToBall) * this.speed;
+                    } else {
+                        const dStartX = this.startX - this.x;
+                        const dStartY = this.startY - this.y;
+                        const distToStart = Math.sqrt(dStartX*dStartX + dStartY*dStartY);
+                        if (distToStart > 5) {
+                            this.x += (dStartX/distToStart) * (this.speed * 0.5);
+                            this.y += (dStartY/distToStart) * (this.speed * 0.5);
+                        }
+                    }
+                }
+
+                // 공과의 충돌
+                const dxBall = ball.x - this.x;
+                const dyBall = ball.y - this.y;
+                const distBall = Math.sqrt(dxBall*dxBall + dyBall*dyBall);
+                if (distBall < PLAYER_RADIUS + BALL_RADIUS) {
+                    const angle = Math.atan2(dyBall, dxBall);
+                    const force = 3;
+                    ball.vx = Math.cos(angle) * force + (this.isUser ? 2 : 0);
+                    ball.vy = Math.sin(angle) * force + (this.isUser ? 2 : 0);
+                }
+            }
+            draw() {
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, PLAYER_RADIUS, 0, Math.PI * 2);
+                ctx.fillStyle = this.team === 'red' ? '#ff4444' : '#4444ff';
+                ctx.fill();
+                if (this.isUser) {
+                    ctx.strokeStyle = "yellow";
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+                ctx.closePath();
+            }
+        }
+
+        const ball = new Ball();
+        let players = [];
+
+        function initPlayers() {
+            players = [];
+            // 레드팀 (우리팀) - 왼쪽
+            players.push(new Player(50, PITCH_HEIGHT/2, 'red')); // GK
+            for (let i = 0; i < 4; i++) players.push(new Player(200, 100 + i * 100, 'red')); // DF
+            for (let i = 0; i < 3; i++) players.push(new Player(400, 150 + i * 100, 'red')); // MF
+            for (let i = 0; i < 2; i++) players.push(new Player(600, 200 + i * 100, 'red')); // FW
+            players.push(new Player(PITCH_WIDTH/2, PITCH_HEIGHT/2, 'red', true)); // User
+
+            // 블루팀 (상대팀) - 오른쪽
+            players.push(new Player(PITCH_WIDTH - 50, PITCH_HEIGHT/2, 'blue')); // GK
+            for (let i = 0; i < 4; i++) players.push(new Player(PITCH_WIDTH - 200, 100 + i * 100, 'blue')); // DF
+            for (let i = 0; i < 3; i++) players.push(new Player(PITCH_WIDTH - 400, 150 + i * 100, 'blue')); // MF
+            for (let i = 0; i < 3; i++) players.push(new Player(PITCH_WIDTH - 600, 150 + i * 100, 'blue')); // FW
+        }
+
+        function resetPlayers() {
+            players.forEach(p => {
+                p.x = p.startX;
+                p.y = p.startY;
+            });
+        }
+
+        initPlayers();
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouseX = e.clientX - rect.left;
+            mouseY = e.clientY - rect.top;
+        });
+
+        canvas.addEventListener('mousedown', () => {
+            // 슛/패스 로직 (사용자 플레이어 근처에 공이 있을 때만)
+            const user = players.find(p => p.isUser);
+            const dx = ball.x - user.x;
+            const dy = ball.y - user.y;
+            const dist = Math.sqrt(dx*dx + dy*dy);
+            if (dist < 30) {
+                // 골대 방향으로 슛
+                const angle = Math.atan2(PITCH_HEIGHT/2 - ball.y, PITCH_WIDTH - ball.x);
+                ball.vx = Math.cos(angle) * 15;
+                ball.vy = Math.sin(angle) * 15;
+            }
+        });
+
+        function drawPitch() {
+            // 잔디선
+            ctx.strokeStyle = "rgba(255,255,255,0.5)";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(0, 0, PITCH_WIDTH, PITCH_HEIGHT);
+            ctx.beginPath();
+            ctx.moveTo(PITCH_WIDTH/2, 0);
+            ctx.lineTo(PITCH_WIDTH/2, PITCH_HEIGHT);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(PITCH_WIDTH/2, PITCH_HEIGHT/2, 50, 0, Math.PI*2);
+            ctx.stroke();
+
+            // 골대
+            ctx.fillStyle = "white";
+            ctx.fillRect(-5, PITCH_HEIGHT/2 - GOAL_SIZE/2, 10, GOAL_SIZE);
+            ctx.fillRect(PITCH_WIDTH - 5, PITCH_HEIGHT/2 - GOAL_SIZE/2, 10, GOAL_SIZE);
+        }
+
+        function gameLoop() {
+            ctx.clearRect(0, 0, PITCH_WIDTH, PITCH_HEIGHT);
+            drawPitch();
+
+            ball.update();
+            ball.draw();
+
+            players.forEach(p => {
+                p.update();
+                p.draw();
+            });
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
